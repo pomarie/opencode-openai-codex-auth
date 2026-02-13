@@ -12,6 +12,7 @@ import { transformRequestBody, normalizeModel } from "./request-transformer.js";
 import { convertSseToJson, ensureContentType } from "./response-handler.js";
 import type { UserConfig, RequestBody } from "../types.js";
 import {
+	CODEX_BASE_URL,
 	PLUGIN_NAME,
 	HTTP_STATUS,
 	OPENAI_HEADERS,
@@ -89,12 +90,34 @@ export function extractRequestUrl(input: Request | string | URL): string {
 }
 
 /**
- * Rewrites OpenAI API URLs to Codex backend URLs
- * @param url - Original URL
- * @returns Rewritten URL for Codex backend
+ * Rewrites OpenAI API URLs to Codex backend URLs.
+ * Handles both absolute URLs and relative paths (e.g. from subagent contexts
+ * where baseURL may not be prepended by the SDK).
+ * @param url - Original URL (absolute or relative)
+ * @returns Rewritten absolute URL for Codex backend
  */
 export function rewriteUrlForCodex(url: string): string {
-	return url.replace(URL_PATHS.RESPONSES, URL_PATHS.CODEX_RESPONSES);
+	try {
+		const parsed = new URL(url);
+		if (!parsed.pathname.includes(URL_PATHS.CODEX_RESPONSES)) {
+			parsed.pathname = parsed.pathname.replace(
+				URL_PATHS.RESPONSES,
+				URL_PATHS.CODEX_RESPONSES,
+			);
+		}
+		return parsed.toString();
+	} catch {
+		// Relative path — normalize to absolute so fetch() never receives a bare path
+		const path = url.startsWith("/") ? url : "/" + url;
+		if (path.includes(URL_PATHS.CODEX_RESPONSES)) {
+			return CODEX_BASE_URL + path;
+		}
+		const rewrittenPath = path.replace(
+			URL_PATHS.RESPONSES,
+			URL_PATHS.CODEX_RESPONSES,
+		);
+		return CODEX_BASE_URL + rewrittenPath;
+	}
 }
 
 /**
